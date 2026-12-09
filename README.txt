@@ -2,9 +2,10 @@ EDVANTA INTEGRASI (layanan integrasi, di luar STB)
 Tugas Besar II3160 TST x II3140 PAWM, kelas K02, kelompok Edvanta
 Johanes Sebastian Siddhadeza (18224062) dan Claudia Melati Krid (18224032)
 
-URL layanan   : [ISI: https://NAMA-PROYEK.vercel.app]
-Cek kesehatan : [ISI URL]/api/health
-Repositori    : [ISI: github.com/Joweeverse/edvanta-integrasi]
+URL layanan   : https://edvanta-integrasi.vercel.app
+Cek kesehatan : https://edvanta-integrasi.vercel.app/api/health
+Status mitra  : https://edvanta-integrasi.vercel.app/api/integrasi/status
+Repositori    : https://github.com/Joweeverse/edvanta-integrasi
 Layanan inti  : https://edvanta.stei.site/api  (dokumentasi: https://edvanta.stei.site/api/docs/)
 
 
@@ -15,9 +16,14 @@ Layanan ini menghubungkan aplikasi Edvanta dengan dua kelompok lain:
 Layanan ini TIDAK berjalan di STB. Ia di-deploy di Vercel (serverless) sehingga beban dan kegagalan
 integrasi tidak mengganggu STB, dan kunci API milik kelompok lain tidak pernah ada di aplikasi (APK) maupun di Git.
 
-Fitur layanan gabungan di aplikasi: tab Jelajah menampilkan jalur sejarah (Kiwi) dan pencarian kota
-beserta buku frasa (LingoGo) di samping kelas Edvanta, sehingga mentor dan siswa dapat membuat kelas
-berbasis sejarah dan bahasa lokal.
+Fitur layanan gabungan: KELAS BAHASA WISATA.
+Untuk satu kota, layanan ini menggabungkan tiga sumber menjadi satu paket belajar:
+  - LingoGo : buku frasa kota      -> materi teks dan kuis pilihan ganda yang dibuat otomatis
+  - Edvanta : kelas mentor terkait -> rekomendasi kelas (dicari dari nama kota, provinsi, dan bahasa)
+  - Kiwi    : bab sejarah terkait  -> konteks budaya (bab yang menyebut kota atau provinsinya)
+Siswa memakai paket ini untuk latihan sebelum bepergian. Mentor dapat mengimpornya menjadi materi dan kuis
+di kelasnya sendiri, sehingga data kelompok lain benar-benar menjadi isi kelas Edvanta.
+Selain itu, tab Jelajah menampilkan jalur sejarah (Kiwi) serta pencarian kota dan buku frasa (LingoGo).
 
 
 2. ARSITEKTUR
@@ -26,9 +32,9 @@ berbasis sejarah dan bahasa lokal.
      | HTTPS + Bearer token pengguna Edvanta
      v
   Layanan Integrasi (Vercel, di luar STB)
-     |-- memeriksa token ke Edvanta (POST /api/auth/auth-refresh), hasil disimpan 60 detik
-     |-- cache 5 menit; bila mitra mati memakai data basi sampai 24 jam
-     |-- timeout 6 detik, 1 kali coba ulang untuk galat server/timeout
+     |-- memeriksa token ke Edvanta (POST /api/auth/auth-refresh, batas 3 detik), hasil disimpan 60 detik
+     |-- cache 5 menit; bila mitra mati memakai data basi (best-effort, lihat bagian 5)
+     |-- timeout 3,5 detik, 1 kali coba ulang; total satu permintaan paling lama 10 detik
      |-- menyisipkan X-API-Key milik mitra (dari Environment Variables Vercel)
      |-- mencatat log tiap pemanggilan
      |           |
@@ -53,13 +59,28 @@ berbasis sejarah dan bahasa lokal.
     GET /api/integrasi/lingo/cities?q=&ui=id&limit=   -> LingoGo GET /api/cities
     GET /api/integrasi/lingo/cities/{kode}/phrasebook?ui=id&pron=id&lang=
                                                       -> LingoGo GET /api/cities/{kode}/phrasebook
-    GET /api/integrasi/log                            100 pemanggilan terakhir (tanpa kunci mitra)
+    GET /api/integrasi/kelas-wisata/{kode}?lang=&soal=5
+                                                      LAYANAN GABUNGAN (lihat di bawah)
+    GET /api/integrasi/log                            hingga 100 pemanggilan terakhir di instance ini (tanpa kunci mitra)
 
-  Isi respons sama dengan respons asli mitra (tidak diubah). Header tambahan:
+  Respons kelas-wisata (dibuat oleh layanan ini, bukan respons mitra):
+    { kota, bahasa, jumlahFrasa,
+      materi: { title, content },                       teks pelajaran dari buku frasa LingoGo
+      kuis: { title, passing_score: 60, questions: [ { question, options, answer } ] },
+                                                        format sama dengan koleksi quizzes Edvanta
+      kelasTerkait: [ { id, title, category, mentor } ], dari Edvanta, memakai token pengguna
+      sejarahTerkait: [ { era, step, title, videoUrl } ], dari Kiwi
+      sumber: { lingogo: MISS|HIT|STALE, kiwi: ...|gagal, edvanta: ok|gagal } }
+    LingoGo wajib (502 bila mati tanpa cache, 404 bila kota tidak ada). Bila Edvanta atau Kiwi gagal,
+    paket tetap dibuat dan bagian itu kosong, ditandai di "sumber".
+    Pilihan jawaban diacak secara deterministik, jadi soal yang sama selalu sama urutannya.
+
+  Respons jalur lain sama dengan respons asli mitra (tidak diubah). Header tambahan:
     X-Cache: HIT | MISS | STALE      X-Partner: kiwi | lingo      X-Cache-Age: detik (untuk STALE)
 
   Kode galat:
     401 UNAUTHORIZED     token Edvanta tidak ada/tidak valid
+    503 EDVANTA_DOWN     server Edvanta (STB) tidak dapat dihubungi saat memeriksa token
     404                  jalur tidak dikenal, atau data tidak ditemukan di mitra (diteruskan)
     405                  selain GET
     502 PARTNER_DOWN     mitra tidak tersedia dan tidak ada cache: "Layanan <nama> sedang tidak tersedia, coba lagi nanti"
@@ -71,7 +92,7 @@ berbasis sejarah dan bahasa lokal.
 4. KESEPAKATAN DENGAN KELOMPOK LAIN
   (Teks yang sama kami minta dicantumkan di README masing-masing kelompok.)
 
-  4.1 Kiwi (TheHistoryOfIndonesia) - https://thehistoryofid.stei.site/api
+  4.1 Kiwi (TheHistoryOfIndonesia) - https://kiwi.stei.site/api
       Yang kami pakai : GET /api/public/learning-path (dan /api/public/eras)
       Autentikasi     : header X-API-Key (satu kunci untuk Edvanta, diberikan Kiwi)
       Cara pakai      : GET saja, dari server layanan integrasi, tidak pernah dari aplikasi
@@ -93,16 +114,21 @@ berbasis sejarah dan bahasa lokal.
 
 
 5. KETAHANAN TERHADAP GANGGUAN
-  Timeout            6 detik per panggilan ke mitra
-  Coba ulang         1 kali untuk galat server (5xx) atau timeout
+  Timeout            3,5 detik per panggilan ke mitra, 3 detik untuk cek token ke Edvanta
+  Coba ulang         1 kali untuk galat server (5xx) atau timeout, hanya bila sisa waktu cukup
+  Batas total        10 detik per permintaan (di bawah timeout aplikasi 12 detik); maxDuration Vercel 15 detik
   Cache segar        5 menit (tidak memanggil mitra lagi)
-  Data basi          sampai 24 jam dipakai bila mitra mati (header X-Cache: STALE)
+  Data basi          dipakai bila mitra mati (header X-Cache: STALE), paling lama 24 jam.
+                     Catatan: cache dan log tersimpan di memori fungsi Vercel, jadi hanya bertahan selama
+                     instance masih hangat (hilang saat cold start). Ini lapisan best-effort; lapisan yang
+                     tahan lama adalah salinan data terakhir di ponsel (aplikasi).
   Pesan galat        JSON jelas (502 PARTNER_DOWN) bila tidak ada cache
   Pengamanan kunci   kunci mitra hanya di Environment Variables Vercel; tidak pernah dikirim ke aplikasi,
                      tidak muncul di log, tidak ada di Git
   Cadangan           gateway STB dan salinan data di ponsel (lihat bagian 2)
-  Uji otomatis       12 uji (node --test) mencakup autentikasi, cache, data basi, 502, timeout, daftar putih jalur,
-                     dan pemastian kunci tidak bocor ke log. Jalankan: npm test
+  Uji otomatis       20 uji (node --test) mencakup autentikasi, Edvanta mati (503), cache, data basi, 502, timeout,
+                     batas waktu total, daftar putih jalur, pemastian kunci tidak bocor ke log, dan layanan gabungan
+                     kelas-wisata (penggabungan 3 sumber, kebenaran kunci jawaban, gagal sebagian). Jalankan: npm test
 
 
 6. DEPLOY DI VERCEL

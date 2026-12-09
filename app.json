@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "a7099112-245f-49b7-9198-d693d1ad56c2"
+      }
+    },
+    "android": {
+      "package": "com.joweeverse.edvantaintegrasi"
+    }
+  }
+}
