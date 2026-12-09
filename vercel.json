@@ -1,0 +1,11 @@
+
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "rewrites": [
+    {
+      "source": "/api/integrasi/:path*",
+      "destination": "/api/[...path]"
+    }
+  ]
+}
