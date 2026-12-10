@@ -152,3 +152,5 @@ Selain itu, tab Jelajah menampilkan jalur sejarah (Kiwi) serta pencarian kota da
   [ISI: screenshot saat mitra mati: pesan jelas atau data dari cache (X-Cache: STALE)]
   [ISI: hasil curl, contoh]
      curl -H "Authorization: Bearer <token>" "[URL]/api/integrasi/history/learning-path"
+
+Kesepakatan integrasi API: lihat KESEPAKATAN_API.md
