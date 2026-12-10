@@ -8,7 +8,7 @@ Disepakati oleh tiga kelompok untuk Tugas 3 TST II3160 × PAWM II3140 (Desember 
 |---|---|---|---|
 | Edvanta (layanan integrasi, Vercel) | Kiwi `https://kiwi.stei.site` | `GET /api/public/learning-path`, `GET /api/public/eras` | Halaman Jelajah dan bagian "Sejarah terkait" di Kelas Bahasa Wisata |
 | Edvanta (layanan integrasi, Vercel) | LingoGo `https://lingogo.stei.site` | `GET /api/cities?q=&ui=&limit=`, `GET /api/cities/{kode}/phrasebook?lang=&ui=&pron=` | Pencarian kota, Buku Frasa, dan materi serta kuis Kelas Bahasa Wisata |
-| Kiwi, LingoGo | Edvanta `https://edvanta.stei.site/api` | `GET /api/classes`, `/api/lessons`, `/api/quizzes` (baca) | Menampilkan kelas Edvanta yang relevan di aplikasi mitra |
+| Kiwi, LingoGo | Edvanta `https://edvanta.stei.site/api` | `GET /api/classes`, `GET /api/classes/{id}` (baca, dengan X-API-Key) | Menampilkan daftar kelas Edvanta di aplikasi mitra. Isi materi dan kuis hanya untuk pengguna Edvanta yang login |
 
 ### 2. Autentikasi
 

@@ -1,0 +1,173 @@
+openapi: 3.0.3
+info:
+  title: Edvanta Integrasi (Layanan Kelompok Lain)
+  version: 1.1.0
+  description: |
+    Layanan integrasi Edvanta di luar STB (Vercel). Aplikasi Edvanta memanggil layanan ini untuk data kelompok lain:
+    Kiwi (TheHistoryOfIndonesia, https://kiwi.stei.site) dan LingoGo (https://lingogo.stei.site).
+
+    - Pengguna wajib login di Edvanta: header `Authorization: Bearer <token Edvanta>`. Token diperiksa ke
+      `https://edvanta.stei.site/api/auth/auth-refresh` (hasil disimpan 60 detik).
+    - Kunci mitra (`X-API-Key`) hanya ada di environment variable Vercel (`KIWI_API_KEY`, `LINGO_API_KEY`), tidak pernah di aplikasi.
+    - Ketahanan: timeout 3,5 detik per panggilan mitra, 1 kali coba ulang, batas total 10 detik. Cache 5 menit; data basi
+      boleh dipakai sampai 24 jam saat mitra mati (header `X-Cache: HIT | MISS | STALE`, `X-Cache-Age`).
+    - Kesepakatan dengan kelompok lain: KESEPAKATAN_API.md.
+servers:
+  - url: https://edvanta-integrasi.vercel.app
+tags:
+  - name: Umum
+  - name: Kiwi
+  - name: LingoGo
+  - name: Gabungan
+components:
+  securitySchemes:
+    BearerAuth: { type: http, scheme: bearer, description: Token login Edvanta }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string, example: 'Layanan LingoGo sedang tidak tersedia, coba lagi nanti' }
+        code: { type: string, enum: [UNAUTHORIZED, EDVANTA_DOWN, PARTNER_DOWN, PARTNER_BAD_RESPONSE, CONFIG_MISSING, NOT_FOUND, METHOD_NOT_ALLOWED] }
+        partner: { type: string, enum: [kiwi, lingo] }
+    PartnerStatus:
+      type: object
+      properties:
+        partner: { type: string, example: lingogo }
+        up: { type: boolean }
+        httpStatus: { type: integer, example: 200 }
+        ms: { type: integer, example: 849 }
+        error: { type: string, example: timeout }
+    Soal:
+      type: object
+      properties:
+        question: { type: string, example: 'Apa arti "Sugeng enjing" dalam bahasa Jawa?' }
+        options: { type: array, items: { type: string }, example: [Selamat pagi, Terima kasih, Permisi, Sampai jumpa] }
+        answer: { type: integer, description: Indeks jawaban benar pada options, example: 0 }
+    KelasWisata:
+      type: object
+      properties:
+        kota: { type: object, properties: { code: { type: string }, name: { type: string, example: Surabaya }, province: { type: string, example: Jawa Timur } } }
+        bahasa: { type: object, properties: { code: { type: string }, name: { type: string, example: Jawa }, nativeName: { type: string, example: Basa Jawa } } }
+        jumlahFrasa: { type: integer, example: 30 }
+        materi:
+          type: object
+          description: Siap diimpor mentor sebagai materi Edvanta (POST /api/lessons)
+          properties: { title: { type: string, example: Frasa wisata Surabaya (Jawa) }, content: { type: string } }
+        kuis:
+          type: object
+          description: Siap diimpor mentor sebagai kuis Edvanta (POST /api/quizzes)
+          properties:
+            title: { type: string, example: Kuis frasa Jawa }
+            passing_score: { type: integer, example: 60 }
+            questions: { type: array, items: { $ref: '#/components/schemas/Soal' } }
+        kelasTerkait:
+          type: array
+          description: Kelas Edvanta yang relevan (dibaca memakai token pengguna)
+          items: { type: object, properties: { id: { type: string }, title: { type: string }, category: { type: string }, mentor: { type: string, description: Nama mentor } } }
+        sejarahTerkait:
+          type: array
+          description: Bab Kiwi yang terkait kota atau provinsi; kosong bila Kiwi tidak dapat dihubungi
+          items: { type: object, properties: { era: { type: string }, step: { type: integer }, title: { type: string }, videoUrl: { type: string, nullable: true } } }
+        sumber:
+          type: object
+          properties: { lingogo: { type: string, example: MISS }, kiwi: { type: string, example: HIT }, edvanta: { type: string, example: ok } }
+        dibuatPada: { type: string, format: date-time }
+  responses:
+    Unauthorized: { description: Token Edvanta tidak ada atau tidak valid, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    EdvantaDown: { description: Server Edvanta tidak dapat dihubungi saat memeriksa token, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    PartnerDown: { description: Mitra tidak dapat dihubungi dan tidak ada cache, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    ConfigMissing: { description: Kunci mitra belum diatur di Vercel, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+security:
+  - BearerAuth: []
+paths:
+  /api/health:
+    get:
+      tags: [Umum]
+      summary: Cek layanan integrasi
+      security: []
+      responses:
+        '200': { description: OK, content: { application/json: { example: { service: edvanta-integrasi, status: ok } } } }
+  /api/integrasi/status:
+    get:
+      tags: [Umum]
+      summary: Status Kiwi dan LingoGo (memanggil /api/health milik mitra)
+      security: []
+      responses:
+        '200':
+          description: Status tiap mitra
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checkedAt: { type: string, format: date-time }
+                  partners: { type: array, items: { $ref: '#/components/schemas/PartnerStatus' } }
+  /api/integrasi/log:
+    get:
+      tags: [Umum]
+      summary: 100 panggilan terakhir (bukti integrasi; hilang saat cold start)
+      responses:
+        '200': { description: Log terbaru di atas }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/integrasi/history/learning-path:
+    get:
+      tags: [Kiwi]
+      summary: Jalur belajar sejarah (diteruskan ke Kiwi GET /api/public/learning-path)
+      responses:
+        '200': { description: Respons Kiwi apa adanya }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerDown' }
+        '503': { $ref: '#/components/responses/EdvantaDown' }
+  /api/integrasi/history/eras:
+    get:
+      tags: [Kiwi]
+      summary: Daftar era sejarah (diteruskan ke Kiwi GET /api/public/eras)
+      responses:
+        '200': { description: Respons Kiwi apa adanya }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerDown' }
+  /api/integrasi/lingo/cities:
+    get:
+      tags: [LingoGo]
+      summary: Cari kota (diteruskan ke LingoGo GET /api/cities)
+      parameters:
+        - { name: q, in: query, schema: { type: string }, example: surabaya }
+        - { name: ui, in: query, schema: { type: string }, example: id }
+        - { name: limit, in: query, schema: { type: integer }, example: 15 }
+      responses:
+        '200': { description: Respons LingoGo apa adanya (items berisi code, name, province) }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/PartnerDown' }
+  /api/integrasi/lingo/cities/{kode}/phrasebook:
+    get:
+      tags: [LingoGo]
+      summary: Buku frasa satu kota (diteruskan ke LingoGo GET /api/cities/{kode}/phrasebook)
+      parameters:
+        - { name: kode, in: path, required: true, schema: { type: string } }
+        - { name: ui, in: query, schema: { type: string }, example: id }
+        - { name: pron, in: query, schema: { type: string }, example: id }
+        - { name: lang, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Respons LingoGo apa adanya }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: Kota tidak ditemukan }
+        '502': { $ref: '#/components/responses/PartnerDown' }
+  /api/integrasi/kelas-wisata/{kode}:
+    get:
+      tags: [Gabungan]
+      summary: Kelas Bahasa Wisata (gabungan LingoGo + Kiwi + Edvanta)
+      description: |
+        Komposisi API. Buku frasa LingoGo (wajib) diolah menjadi materi dan kuis pilihan ganda (urutan pilihan deterministik),
+        ditambah bab sejarah Kiwi yang terkait (opsional) dan kelas Edvanta yang relevan (opsional). Mentor dapat mengimpor
+        materi dan kuis ke kelasnya lewat API Edvanta.
+      parameters:
+        - { name: kode, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,40}$' } }
+        - { name: lang, in: query, schema: { type: string }, description: Kode bahasa bila kota punya lebih dari satu bahasa }
+        - { name: soal, in: query, schema: { type: integer, minimum: 1, maximum: 10, default: 5 } }
+      responses:
+        '200': { description: Paket belajar, content: { application/json: { schema: { $ref: '#/components/schemas/KelasWisata' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: Kota tidak ditemukan di LingoGo }
+        '500': { $ref: '#/components/responses/ConfigMissing' }
+        '502': { $ref: '#/components/responses/PartnerDown' }
+        '503': { $ref: '#/components/responses/EdvantaDown' }
